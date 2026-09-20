@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Good-flow · 视频创作工作台</title><meta name="description" content="Good-flow 视频创作工作台：编辑文案、调整画面与字幕，导出创作方案。完整应用支持 AI 视频生成。"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="topbar"><a class="brand" href="./" aria-label="Good-flow 首页">Good-flow<span>STUDIO</span></a><div class="header-actions"><span class="preview-label">在线界面预览</span><a class="button subtle" href="https://github.com/w88856678-rgb/good-flow" target="_blank" rel="noopener">获取完整应用 ↗</a></div></header>
+<main>
+<div class="intro"><div><p class="eyebrow">视频创作工作台</p><h1>从想法，到成片</h1><p>写下主题或粘贴文案，再调整画面、声音与字幕。</p></div><button class="button" id="load-example">载入示例</button></div>
+<div class="notice"><strong>先试试你的创作方案。</strong><span>此页面支持编辑、样式预览和方案导出。在线 AI 写稿、配音与合成尚未接入；生成视频请使用完整应用。</span></div>
+<form id="studio-form">
+<div class="workspace">
+<section class="panel script-panel" aria-labelledby="script-title"><div class="section-heading"><span class="section-number">01</span><h2 id="script-title">主题与文案</h2><span class="quiet">内容先行</span></div>
+<label for="subject">视频主题</label><input id="subject" name="video_subject" maxlength="300" placeholder="例如：一座城市的清晨，如何开始？">
+<div class="label-row"><label for="script">视频文案</label><span id="word-count">0 字</span></div><textarea id="script" name="video_script" rows="10" maxlength="6000" placeholder="把你想说的话写在这里。&#10;&#10;也可以点击右上角「载入示例」，体验完整的参数设置。"></textarea>
+<p class="help">使用自己的文案；完整应用也支持由 AI 生成。</p>
+<div class="two-columns"><div><label for="language">文案语言</label><select id="language" name="video_language"><option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option></select></div><div><label for="terms">素材关键词（英文）</label><input id="terms" name="video_terms" placeholder="city, sunrise, morning"></div></div>
+<details class="advanced"><summary>高级文案设置</summary><label for="requirements">补充要求</label><textarea id="requirements" rows="3" maxlength="2000" placeholder="语气、受众、内容重点……"></textarea><p class="help">随方案导出，供完整应用生成脚本时使用。</p></details>
+</section>
+<section class="panel settings-panel" aria-label="视频参数">
+<div class="tabs" role="tablist" aria-label="创作设置"><button type="button" role="tab" aria-selected="true" aria-controls="visuals-panel" id="visuals-tab" data-tab="visuals">画面</button><button type="button" role="tab" aria-selected="false" aria-controls="audio-panel" id="audio-tab" data-tab="audio" tabindex="-1">声音</button><button type="button" role="tab" aria-selected="false" aria-controls="subtitles-panel" id="subtitles-tab" data-tab="subtitles" tabindex="-1">字幕</button></div>
+<div id="visuals-panel" role="tabpanel" aria-labelledby="visuals-tab" class="tab-panel">
+<div class="section-heading"><span class="section-number">02</span><h2>画面与素材</h2></div>
+<fieldset><legend>成片比例</legend><div class="ratio-options"><label><input type="radio" name="aspect" value="9:16" checked><span><strong>9:16</strong><small>竖屏短视频</small></span></label><label><input type="radio" name="aspect" value="16:9"><span><strong>16:9</strong><small>横屏讲解</small></span></label><label><input type="radio" name="aspect" value="1:1"><span><strong>1:1</strong><small>方形内容</small></span></label></div></fieldset>
+<div class="two-columns"><div><label for="source">素材来源</label><select id="source"><option value="pexels">Pexels</option><option value="pixabay">Pixabay</option><option value="coverr">Coverr</option></select></div><div><label for="fit">画面适配</label><select id="fit"><option value="cover">填满画面</option><option value="contain">完整显示</option></select></div></div>
+<div class="two-columns"><div><label for="duration">片段时长</label><select id="duration"><option value="3">3 秒 · 轻快</option><option value="5" selected>5 秒 · 自然</option><option value="8">8 秒 · 舒缓</option></select></div><div><label for="concat">素材顺序</label><select id="concat"><option value="random">随机组合</option><option value="sequential">按顺序排列</option></select></div></div>
+<label for="transition">画面转场</label><select id="transition"><option value="None">直接切换</option><option value="FadeIn">淡入</option><option value="FadeOut">淡出</option></select>
+<p class="help">完整应用支持本地素材及更多 AI 素材服务；在线素材需在部署后配置服务密钥。</p>
+</div>
+<div id="audio-panel" role="tabpanel" aria-labelledby="audio-tab" class="tab-panel" hidden><div class="section-heading"><span class="section-number">02</span><h2>配音与音乐</h2></div>
+<label for="voice">配音声音</label><select id="voice"><option value="zh-CN-XiaoxiaoNeural-Female">晓晓 · 中文女声</option><option value="zh-CN-YunxiNeural-Male">云希 · 中文男声</option><option value="en-US-JennyNeural-Female">Jenny · English</option><option value="ja-JP-NanamiNeural-Female">Nanami · 日本語</option></select>
+<div class="label-row"><label for="rate">配音语速</label><output id="rate-label" for="rate">1.0×</output></div><input id="rate" type="range" min="0.5" max="1.5" step="0.1" value="1">
+<label for="music">背景音乐</label><select id="music"><option value="random">随机背景音乐</option><option value="">不添加音乐</option></select>
+<div class="label-row"><label for="music-volume">音乐音量</label><output id="volume-label" for="music-volume">20%</output></div><input id="music-volume" type="range" min="0" max="100" value="20">
+<div class="info-box">配音和背景音乐将在完整应用中生成。这里调整的参数会随创作方案一同导出。</div></div>
+<div id="subtitles-panel" role="tabpanel" aria-labelledby="subtitles-tab" class="tab-panel" hidden><div class="section-heading"><span class="section-number">02</span><h2>字幕样式</h2></div>
+<label class="check-label"><input type="checkbox" id="subtitle-enabled" checked>启用字幕</label>
+<label for="position">字幕位置</label><select id="position"><option value="bottom">底部</option><option value="center">居中</option><option value="top">顶部</option></select>
+<div class="label-row"><label for="font-size">字幕大小</label><output id="font-label" for="font-size">60 px</output></div><input id="font-size" type="range" min="30" max="100" value="60">
+<div class="two-columns"><div><label for="text-color">文字颜色</label><input id="text-color" type="color" value="#ffffff"></div><div><label for="stroke-color">描边颜色</label><input id="stroke-color" type="color" value="#000000"></div></div>
+<label class="check-label"><input type="checkbox" id="subtitle-background">半透明背景</label>
+<p class="help">下方实时预览字幕的大小、颜色与位置。</p></div>
+</section>
+</div>
+<section class="preview-section" aria-labelledby="preview-title"><div class="preview-meta"><p class="eyebrow">STYLE PREVIEW</p><h2 id="preview-title">先看看画面比例与字幕</h2><p>这是样式预览，不是已生成的视频。可选择本地图片试排，图片只在当前浏览器中处理。</p><label for="preview-image" class="button upload-label">选择预览图片</label><input id="preview-image" type="file" accept="image/*" class="file-control"><button type="button" class="text-button" id="remove-image" hidden>移除图片</button><span class="quiet" id="resolution">1080 × 1920</span></div><div class="preview-stage"><div id="preview-frame"><img id="preview-photo" alt="本地图片预览" hidden><span id="preview-empty">画面预览</span><div id="preview-subtitle">你的故事，从这里开始。</div></div></div></section>
+<section class="action-bar"><div><h2>把创作方案带到完整应用</h2><p id="summary">竖屏 9:16 · 中文配音 · 开启字幕</p></div><button class="button primary" type="submit">导出创作方案</button></section>
+<p id="feedback" role="status" aria-live="polite"></p>
+</form>
+<footer><span>Good-flow · 让创作顺畅发生</span><details><summary>关于与开源致谢</summary><p>基于 <a href="https://github.com/harry0703/MoneyPrinterTurbo" target="_blank" rel="noopener">MoneyPrinterTurbo</a> · MIT License · Copyright (c) 2024 Harry。</p><a href="https://github.com/w88856678-rgb/good-flow/blob/main/LICENSE" target="_blank" rel="noopener">查看完整许可证</a></details></footer>
+</main><script src="app.js"></script></body></html>

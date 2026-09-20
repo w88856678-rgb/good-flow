@@ -1,0 +1,40 @@
+name: good-flow
+x-common: &common
+  image: good-flow:1.3.7
+  init: true
+  restart: unless-stopped
+  working_dir: /opt/good-flow
+  volumes:
+    - ./config.toml:/opt/good-flow/config.toml
+    - ./storage:/opt/good-flow/storage
+  environment:
+    PYTHONUNBUFFERED: "1"
+    IMAGEIO_FFMPEG_EXE: /usr/bin/ffmpeg
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+services:
+  webui:
+    <<: *common
+    build:
+      context: .
+      dockerfile: Dockerfile.goodflow
+      args:
+        PYTHON_IMAGE: ${GOODFLOW_PYTHON_IMAGE:-python:3.11-slim-bookworm}
+        PIP_INDEX_URL: ${GOODFLOW_PIP_INDEX_URL:-https://pypi.org/simple}
+    ports:
+      - "${GOODFLOW_BIND_IP:-127.0.0.1}:${GOODFLOW_WEB_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 45s
+      retries: 3
+  api:
+    <<: *common
+    profiles: ["api"]
+    command: ["python", "-m", "uvicorn", "app.asgi:app", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "${GOODFLOW_API_BIND_IP:-127.0.0.1}:${GOODFLOW_API_PORT:-8080}:8080"

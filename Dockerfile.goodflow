@@ -1,0 +1,15 @@
+ARG PYTHON_IMAGE=python:3.11-slim-bookworm
+FROM ${PYTHON_IMAGE}
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/opt/good-flow IMAGEIO_FFMPEG_EXE=/usr/bin/ffmpeg
+WORKDIR /opt/good-flow
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg ca-certificates libgomp1 libasound2 libssl3 \
+    && rm -rf /var/lib/apt/lists/*
+ARG PIP_INDEX_URL=https://pypi.org/simple
+COPY requirements.lock.txt ./
+RUN python -m pip install --no-cache-dir --require-hashes -r requirements.lock.txt
+COPY . .
+RUN python -c "from pathlib import Path; p=Path('config.example.toml'); p.write_text(p.read_text().replace('# ffmpeg_path = \"\"', 'ffmpeg_path = \"/usr/bin/ffmpeg\"'))"
+EXPOSE 8501 8080
+CMD ["python", "-m", "streamlit", "run", "webui/Main.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true", "--server.enableCORS=true", "--browser.gatherUsageStats=false", "--client.toolbarMode=minimal"]

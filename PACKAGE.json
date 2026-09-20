@@ -1,0 +1,18 @@
+{
+  "name": "Good-flow",
+  "version": "1.3.7",
+  "packaged_date": "2026-09-20",
+  "upstream": "https://github.com/harry0703/MoneyPrinterTurbo",
+  "upstream_commit": "cf5a3aedad1741d012152d355aa909d224fc4557",
+  "type": "source-installation-bundle",
+  "prebuilt_docker_image": false,
+  "bundled_python_dependencies": false,
+  "changes": [
+    "Good-flow branding",
+    "Secondary attribution entry",
+    "Intranet deployment files",
+    "Tabbed creation workspace",
+    "Responsive public preview with CLI plan export"
+  ],
+  "edition": "goodflow-ui-2"
+}
