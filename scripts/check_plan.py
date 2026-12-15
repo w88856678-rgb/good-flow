@@ -163,10 +163,39 @@ def load_plan(path):
         raise PlanError(f"JSON 格式错误，第 {error.lineno} 行第 {error.colno} 列") from None
 
 
+def inspect_files(tasks, directory):
+    """Only inspect relative files inside the plan directory, never fetch URLs."""
+    root = directory.resolve()
+    errors = []
+    for index, task in enumerate(tasks, 1):
+        if task.get("video_source") != "local":
+            continue
+        for number, material in enumerate(task["video_materials"], 1):
+            raw = material["url"].strip()
+            where = f"任务 {index} 的素材 {number}"
+            if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", raw) or raw.startswith(("/", "~", "\\")):
+                errors.append(where + " 需要方案目录内的相对路径")
+                continue
+            try:
+                file = (root / raw).resolve()
+                if root not in file.parents:
+                    errors.append(where + " 超出方案目录")
+                elif not file.is_file():
+                    errors.append(where + " 文件不存在")
+                elif not file.stat().st_size:
+                    errors.append(where + " 文件为空")
+            except (OSError, ValueError, RuntimeError):
+                errors.append(where + " 文件状态不可读")
+    return errors
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
-    path = parser.parse_args().path
+    parser.add_argument("--check-files", action="store_true",
+                        help="检查方案目录内本地素材文件是否存在且非空")
+    args = parser.parse_args()
+    path = args.path
     try:
         data = load_plan(path)
     except PlanError as error:
@@ -176,6 +205,8 @@ def main():
         print("无法读取 UTF-8 JSON 文件", file=sys.stderr)
         return 2
     kind, errors = check(data)
+    if args.check_files and not errors and isinstance(data, list):
+        errors.extend(inspect_files(data, path.parent))
     print(kind)
     if errors:
         print("\n".join(errors), file=sys.stderr)

@@ -97,3 +97,5 @@ uv run python cli.py --batch-file /path/to/good-flow-tasks.json
 | 3 | 有效的分镜方案。先准备本地素材，不能直接传给批处理。 |
 
 检查器可读取网页导出的 JSON 和每行一个任务对象的 UTF-8 .jsonl 文件。任务上限 100 条、1 MB，分镜方案上限 8 MB。遇到未知分镜版本会停止。完整 CLI 额外支持的素材服务仍需使用原有验证流程。
+
+在本地素材模式下，可用 `python3 scripts/check_plan.py tasks.json --check-files` 核对文件是否存在且非空。仅检查任务文件同目录及子目录的相对路径，不访问网络或读取媒体内容。绝对路径、远程地址及指向目录外的链接不会通过这项可选检查。通过不代表音视频可以解码。

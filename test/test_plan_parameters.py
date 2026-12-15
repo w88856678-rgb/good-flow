@@ -39,3 +39,21 @@ class FileTests(unittest.TestCase):
 
     def test_future_versions_do_not_fall_back_to_batch(self):
         self.assertEqual(check({"format":"good-flow-storyboard-plan-v2"})[0],"未知版本")
+
+class MaterialTests(unittest.TestCase):
+    def test_relative_files_empty_missing_and_external_paths(self):
+        from scripts.check_plan import inspect_files
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root/'part').mkdir()
+            (root/'part'/'present').write_bytes(b'fiction')
+            (root/'empty').touch()
+            paths = ['part/present','empty','missing','../private','https://example.invalid/private']
+            entries = [{'video_source':'local', 'video_materials':[{'url':p} for p in paths]}]
+            errors = inspect_files(entries,root)
+            self.assertEqual(len(errors),4)
+            for n, error in enumerate(errors,2):
+                self.assertIn(f'素材 {n}',error)
+                self.assertNotIn('private',error)
