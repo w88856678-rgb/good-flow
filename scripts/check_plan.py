@@ -94,6 +94,7 @@ def check(data):
         if not isinstance(shots, list) or not shots:
             errors.append("参考方案缺少分镜列表")
         else:
+            previous_end = 0
             for i, shot in enumerate(shots, 1):
                 if not isinstance(shot, dict):
                     errors.append(f"分镜 {i} 应为对象")
@@ -101,6 +102,10 @@ def check(data):
                 start, end = shot.get("start"), shot.get("end")
                 if not positive(end) or type(start) not in (int, float) or not 0 <= start < end:
                     errors.append(f"分镜 {i} 起止时间无效")
+                else:
+                    if start < previous_end - 0.001:
+                        errors.append(f"分镜 {i} 与前段时间重叠，请检查起点和顺序")
+                    previous_end = max(previous_end, end)
                 if not any(nonempty(shot.get(key)) for key in ("prompt", "visual")):
                     errors.append(f"分镜 {i} 缺少画面说明")
     return "分镜方案", errors

@@ -57,3 +57,15 @@ class MaterialTests(unittest.TestCase):
             for n, error in enumerate(errors,2):
                 self.assertIn(f'素材 {n}',error)
                 self.assertNotIn('private',error)
+
+class TimelineTests(unittest.TestCase):
+    def test_timeline_rejects_reversed_starts_allows_rounding_and_gaps(self):
+        def plan(start):
+            shots=[dict(start=0,end=2.0004,visual="water"),dict(start=start,end=4,prompt="sky")]
+            return {"format":"good-flow-storyboard-plan-v1","executable_cli_task":False,
+                    "suggested_params":{"video_source":"local","video_subject":"sky"},
+                    "reference":{"shots":shots}}
+        self.assertEqual(check(plan(2))[1],[])
+        self.assertEqual(check(plan(3))[1],[])
+        self.assertIn('分镜 2',check(plan(1))[1][0])
+        self.assertTrue(check(plan(float('nan')))[1])
