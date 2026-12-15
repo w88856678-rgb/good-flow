@@ -20,3 +20,22 @@ class ParameterTests(unittest.TestCase):
                   "video_clip_speed":speed, "text_fore_color":"#00abCF",
                   "subtitle_position":"custom", "custom_position":0}
             self.assertEqual(check([task])[1], [])
+
+class FileTests(unittest.TestCase):
+    def test_manifest_line_numbers_and_bom(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.check_plan import load_plan, PlanError
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"sample.jsonl"
+            task = '{"video_subject":"paper"}'
+            path.write_text(task+'\n\n'+task,encoding="utf-8-sig")
+            self.assertEqual(len(load_plan(path)),2)
+            for broken in ('{"hidden":', 'null','{"executable_cli_task":false}'):
+                path.write_text(task+'\n\n'+broken,encoding="utf8")
+                with self.assertRaisesRegex(PlanError,"第 3 行") as result:
+                    load_plan(path)
+                self.assertNotIn("hidden",str(result.exception))
+
+    def test_future_versions_do_not_fall_back_to_batch(self):
+        self.assertEqual(check({"format":"good-flow-storyboard-plan-v2"})[0],"未知版本")

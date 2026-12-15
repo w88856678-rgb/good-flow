@@ -81,6 +81,8 @@ def check(data):
         for i, task in enumerate(data, 1):
             check_task(task, f"任务 {i} ", errors)
         return "批量任务", errors
+    if isinstance(data, dict) and str(data.get("format","")).startswith("good-flow-storyboard-plan-") and data["format"] != "good-flow-storyboard-plan-v1":
+        return "未知版本", ["当前仅支持 v1 分镜方案，请勿直接修改版本号"]
     if not isinstance(data, dict) or data.get("format") != "good-flow-storyboard-plan-v1":
         return "未知格式", ["只接受网页导出的任务数组或 v1 分镜方案"]
     if data.get("executable_cli_task") is not False:
@@ -124,6 +126,11 @@ def number(value):
     return numeric
 
 
+def decode_json(text):
+    return json.loads(text, parse_constant=number, parse_float=number,
+                      object_pairs_hook=unique_fields)
+
+
 def load_plan(path):
     # Bound the read before decoding. Storyboards can be larger than batch manifests.
     limit = 8 * 1024 * 1024
@@ -133,10 +140,25 @@ def load_plan(path):
         raise PlanError("方案超过 8 MB 检查上限")
     try:
         text = raw.decode("utf-8-sig")
-        if text.lstrip().startswith("[") and len(raw) > 1024 * 1024:
+        jsonl = path.suffix.lower() == ".jsonl"
+        if (jsonl or text.lstrip().startswith("[")) and len(raw) > 1024 * 1024:
             raise PlanError("任务文件超过批处理的 1 MB 限制")
-        return json.loads(text, parse_constant=number, parse_float=number,
-                          object_pairs_hook=unique_fields)
+        if not jsonl or text.lstrip().startswith("["):
+            return decode_json(text)
+        entries = []
+        for n, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                item = decode_json(line)
+            except ValueError:
+                raise PlanError(f"JSONL 第 {n} 行无法解析，请检查格式和重复字段") from None
+            if not isinstance(item, dict):
+                raise PlanError(f"JSONL 第 {n} 行应为一个任务对象")
+            if "suggested_params" in item or item.get("executable_cli_task") is False:
+                raise PlanError(f"JSONL 第 {n} 行是分镜方案，不是任务对象")
+            entries.append(item)
+        return entries
     except json.JSONDecodeError as error:
         raise PlanError(f"JSON 格式错误，第 {error.lineno} 行第 {error.colno} 列") from None
 

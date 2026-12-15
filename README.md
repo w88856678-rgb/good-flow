@@ -96,4 +96,4 @@ uv run python cli.py --batch-file /path/to/good-flow-tasks.json
 | 2 | 文件不可读，或 JSON 无效。 |
 | 3 | 有效的分镜方案。先准备本地素材，不能直接传给批处理。 |
 
-检查范围为网页导出的 JSON。完整 CLI 的其他素材提供商和 JSONL 输入请使用原有流程。
+检查器可读取网页导出的 JSON 和每行一个任务对象的 UTF-8 .jsonl 文件。任务上限 100 条、1 MB，分镜方案上限 8 MB。遇到未知分镜版本会停止。完整 CLI 额外支持的素材服务仍需使用原有验证流程。
