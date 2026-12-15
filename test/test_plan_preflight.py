@@ -52,3 +52,16 @@ class TestPreviewPlan(unittest.TestCase):
     def test_oversized_input_is_rejected_before_json_decoding(self):
         self.assertIn('1 MB', self.run_check('[' + ' ' * 1048576 + ']', 2))
         self.assertIn('8 MB', self.run_check(' ' * 8388609, 2))
+
+    def test_machine_report_never_includes_input_or_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder)/'private-plan.json'
+            for payload, code in [(json.dumps([TASK]), 0), (json.dumps(PLAN), 3), ('{}',1),('{',2)]:
+                file.write_text(payload, encoding='utf8')
+                result = subprocess.run([sys.executable,'-I',str(SCRIPT),str(file),'--json'],
+                                        capture_output=True,encoding='utf-8')
+                self.assertEqual(result.returncode, code)
+                self.assertEqual(json.loads(result.stdout)['exit_code'],code)
+                self.assertNotIn('Paper planes', result.stdout)
+                self.assertNotIn('private-plan', result.stdout)
+                self.assertEqual(result.stderr,'')

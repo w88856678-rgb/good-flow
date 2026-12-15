@@ -199,28 +199,35 @@ def main():
     parser.add_argument("path", type=Path)
     parser.add_argument("--check-files", action="store_true",
                         help="检查方案目录内本地素材文件是否存在且非空")
+    parser.add_argument("--json", action="store_true", help="输出不含文案和路径的 JSON 检查摘要")
     args = parser.parse_args()
+
+    def result(code, kind, messages, count=None):
+        if args.json:
+            print(json.dumps({"kind":kind, "count":count, "exit_code":code,
+                              "messages":messages}, ensure_ascii=False))
+        else:
+            if kind:
+                print(kind)
+            for message in messages:
+                print(message, file=sys.stderr if code in (1, 2) else sys.stdout)
+        return code
     path = args.path
     try:
         data = load_plan(path)
     except PlanError as error:
-        print(error, file=sys.stderr)
-        return 2
+        return result(2, None, [str(error)])
     except (OSError, ValueError, RecursionError):
-        print("无法读取 UTF-8 JSON 文件", file=sys.stderr)
-        return 2
+        return result(2, None, ["无法读取 UTF-8 JSON 文件"])
     kind, errors = check(data)
     if args.check_files and not errors and isinstance(data, list):
         errors.extend(inspect_files(data, path.parent))
-    print(kind)
     if errors:
-        print("\n".join(errors), file=sys.stderr)
-        return 1
+        return result(1, kind, errors)
     if kind == "分镜方案":
-        print("结构检查通过。请先备齐本地素材，不能直接用于 --batch-file。")
-        return 3
-    print(f"{len(data)} 项任务通过基础结构检查，仍需完整应用验证配置和素材。")
-    return 0
+        shots = (data.get("reference") or {}).get("shots", [])
+        return result(3, kind, ["结构检查通过。请先备齐本地素材，不能直接用于 --batch-file。"], len(shots))
+    return result(0, kind, [f"{len(data)} 项任务通过基础结构检查，仍需完整应用验证配置和素材。"], len(data))
 
 
 if __name__ == "__main__":
