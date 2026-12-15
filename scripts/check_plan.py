@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 import sys
 
@@ -22,9 +23,41 @@ def check_task(task, where, errors, storyboard=False):
         errors.append(f"{where}缺少主题或文案")
     if task.get("video_aspect", "9:16") not in ("16:9", "9:16", "1:1"):
         errors.append(f"{where}画幅无效")
-    if not positive(task.get("video_clip_duration", 5)):
-        errors.append(f"{where}片段时长须为正数")
+    for key in ("video_clip_duration", "video_count", "font_size", "n_threads", "paragraph_number"):
+        if key in task and (type(task[key]) is not int or task[key] < 1):
+            errors.append(f"{where}{key} 须为正整数")
+    for key, low, high in (("voice_volume",0,None), ("bgm_volume",0,None),
+                           ("stroke_width",0,None), ("video_clip_speed",0.5,2),
+                           ("custom_position",0,100)):
+        if key not in task:
+            continue
+        value = task[key]
+        if type(value) not in (float,int) or not low <= value < math.inf or (high is not None and value > high):
+            errors.append(f"{where}{key} 超出允许范围")
+    if "voice_rate" in task and not positive(task["voice_rate"]):
+        errors.append(f"{where}voice_rate 须为正数")
+    for key, choices in {
+        "video_fit_mode": ("cover", "contain"), "video_concat_mode": ("random", "sequential"),
+        "subtitle_position": ("top","center","bottom","custom"),
+        "bgm_type": ("", "random", "custom", "sonilo"),
+    }.items():
+        if key in task and task[key] not in choices:
+            errors.append(f"{where}{key} 选项无效")
+    if "custom_position" in task and task.get("subtitle_position") != "custom":
+        errors.append(f"{where}使用自定义位置时请将字幕位置设为 custom")
+    if "subtitle_enabled" in task and type(task["subtitle_enabled"]) is not bool:
+        errors.append(f"{where}subtitle_enabled 须为布尔值")
+    if task.get("rounded_subtitle_background") and task.get("text_background_color") is False:
+        errors.append(f"{where}需先开启字幕背景才能使用圆角")
+    for key in ("stroke_color","text_fore_color","text_background_color"):
+        color = task.get(key)
+        if key == "text_background_color" and color is False:
+            continue
+        if key in task and (not isinstance(color,str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",color)):
+            errors.append(f"{where}{key} 须使用 #RRGGBB")
     source = task.get("video_source", "pexels")
+    if source != "local" and task.get("video_materials"):
+        errors.append(f"{where}只有本地素材模式可以提供 video_materials")
     if storyboard:
         if source != "local":
             errors.append(f"{where}应使用本地素材模式")
