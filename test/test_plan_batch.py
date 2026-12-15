@@ -39,3 +39,9 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             assemble(self.source,['sample'],self.dest)
         self.assertEqual(self.dest.read_bytes(),b'original')
+
+class OfflineExamples(unittest.TestCase):
+    def test_included_samples(self):
+        examples = Path(__file__).resolve().parents[1]/'examples/offline'
+        self.assertEqual(check(load_plan(examples/'tasks.json')),('批量任务',[]))
+        self.assertEqual(check(load_plan(examples/'storyboard.json')),('分镜方案',[]))

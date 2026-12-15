@@ -112,3 +112,12 @@ python3 scripts/check_plan.py tasks.json --check-files
 有参考镜头时每个镜头对应一个文件，无参考镜头时至少提供一个。只复制建议参数和素材路径，原文件保持不变，已有输出不会被覆盖。转换不上传或渲染素材；后续剪辑仍需核实文件格式、时长和使用权限。
 
 批处理或自动检查时可加 `--json`。摘要只提供文件类别、数量、退出码和提示。有效任务的数量指任务条数，分镜方案的数量指参考镜头数。检查不通过时数量留空。
+
+### 不用模型也能试跑
+
+```sh
+python3 scripts/check_plan.py examples/offline/tasks.json --json
+python3 scripts/check_plan.py examples/offline/storyboard.json --json
+```
+
+两个原创示例只含文字。第一个返回 0 和 1 条任务。第二个返回 3 和 2 个参考镜头，表示需要准备素材。两条命令都不会调用素材服务或生成视频。

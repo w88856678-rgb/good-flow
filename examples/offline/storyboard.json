@@ -1,0 +1,17 @@
+{
+  "format": "good-flow-storyboard-plan-v1",
+  "executable_cli_task": false,
+  "suggested_params": {
+    "video_subject": "折一架纸飞机",
+    "video_script": "将纸沿中线对折，再展开机翼。",
+    "video_source": "local",
+    "video_aspect": "9:16",
+    "video_concat_mode": "sequential"
+  },
+  "reference": {
+    "shots": [
+      {"start": 0, "end": 3, "visual": "桌面上一张纸沿中线合拢"},
+      {"start": 3, "end": 6, "visual": "双手将纸飞机的机翼展开"}
+    ]
+  }
+}
