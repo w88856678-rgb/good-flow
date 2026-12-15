@@ -41,3 +41,14 @@ class TestPreviewPlan(unittest.TestCase):
         for x in ["{", "[]", [{}], [dict(TASK, video_clip_duration=False)], [TASK] * 101]:
             with self.subTest(data_type=type(x)):
                 self.run_check(x, 2 if x == "{" else 1)
+
+    def test_malformed_data_does_not_leak_input(self):
+        for text in ['[{"Paper planes":1,"Paper planes":2}]',
+                     '[{"video_subject":"Paper planes","voice_rate":1e400}]',
+                     '[{"video_subject":"Paper planes","voice_rate":NaN}]']:
+            self.run_check(text, 2)
+        self.assertIn('第 2 行', self.run_check('[\n{"broken":}', 2))
+
+    def test_oversized_input_is_rejected_before_json_decoding(self):
+        self.assertIn('1 MB', self.run_check('[' + ' ' * 1048576 + ']', 2))
+        self.assertIn('8 MB', self.run_check(' ' * 8388609, 2))

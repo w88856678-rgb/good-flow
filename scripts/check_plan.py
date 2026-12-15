@@ -71,18 +71,55 @@ def check(data):
     return "分镜方案", errors
 
 
+class PlanError(ValueError):
+    """Safe to display: never include paths, source strings or arbitrary field names."""
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise PlanError("JSON 有重复字段，无法判断应使用哪个值")
+        result[key] = value
+    return result
+
+
+def number(value):
+    numeric = float(value)
+    if not math.isfinite(numeric):
+        raise PlanError("JSON 中存在无效的非有限数值")
+    return numeric
+
+
+def load_plan(path):
+    # Bound the read before decoding. Storyboards can be larger than batch manifests.
+    limit = 8 * 1024 * 1024
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise PlanError("方案超过 8 MB 检查上限")
+    try:
+        text = raw.decode("utf-8-sig")
+        if text.lstrip().startswith("[") and len(raw) > 1024 * 1024:
+            raise PlanError("任务文件超过批处理的 1 MB 限制")
+        return json.loads(text, parse_constant=number, parse_float=number,
+                          object_pairs_hook=unique_fields)
+    except json.JSONDecodeError as error:
+        raise PlanError(f"JSON 格式错误，第 {error.lineno} 行第 {error.colno} 列") from None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     path = parser.parse_args().path
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        data = load_plan(path)
+    except PlanError as error:
+        print(error, file=sys.stderr)
+        return 2
     except (OSError, ValueError, RecursionError):
         print("无法读取 UTF-8 JSON 文件", file=sys.stderr)
         return 2
-    if isinstance(data, list) and path.stat().st_size > 1024 * 1024:
-        print("任务文件超过批处理的 1 MB 限制", file=sys.stderr)
-        return 1
     kind, errors = check(data)
     print(kind)
     if errors:
