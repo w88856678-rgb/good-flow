@@ -24,17 +24,23 @@ def check_task(task, where, errors, storyboard=False):
     if task.get("video_aspect", "9:16") not in ("16:9", "9:16", "1:1"):
         errors.append(f"{where}画幅无效")
     for key in ("video_clip_duration", "video_count", "font_size", "n_threads", "paragraph_number"):
+        if key == "n_threads" and task.get(key) is None:
+            continue
         if key in task and (type(task[key]) is not int or task[key] < 1):
             errors.append(f"{where}{key} 须为正整数")
+    if type(task.get("paragraph_number")) is int and task["paragraph_number"] > 10:
+        errors.append(f"{where}paragraph_number 不能超过 10")
     for key, low, high in (("voice_volume",0,None), ("bgm_volume",0,None),
                            ("stroke_width",0,None), ("video_clip_speed",0.5,2),
                            ("custom_position",0,100)):
         if key not in task:
             continue
         value = task[key]
+        if value is None and key in ("voice_volume", "bgm_volume", "video_clip_speed"):
+            continue
         if type(value) not in (float,int) or not low <= value < math.inf or (high is not None and value > high):
             errors.append(f"{where}{key} 超出允许范围")
-    if "voice_rate" in task and not positive(task["voice_rate"]):
+    if task.get("voice_rate") is not None and not positive(task["voice_rate"]):
         errors.append(f"{where}voice_rate 须为正数")
     for key, choices in {
         "video_fit_mode": ("cover", "contain"), "video_concat_mode": ("random", "sequential"),
@@ -45,13 +51,22 @@ def check_task(task, where, errors, storyboard=False):
             errors.append(f"{where}{key} 选项无效")
     if "custom_position" in task and task.get("subtitle_position") != "custom":
         errors.append(f"{where}使用自定义位置时请将字幕位置设为 custom")
-    if "subtitle_enabled" in task and type(task["subtitle_enabled"]) is not bool:
-        errors.append(f"{where}subtitle_enabled 须为布尔值")
-    if task.get("rounded_subtitle_background") and task.get("text_background_color") is False:
+    if task.get("bgm_file") and task.get("bgm_type") != "custom":
+        errors.append(f"{where}指定 bgm_file 时请使用自定义配乐")
+    if task.get("sonilo_bgm_prompt") and task.get("bgm_type") != "sonilo":
+        errors.append(f"{where}指定 sonilo_bgm_prompt 时请使用对应的配乐模式")
+    if task.get("custom_audio_file") is not None and not isinstance(task["custom_audio_file"], str):
+        errors.append(f"{where}自备音频路径须为文本")
+    for flag in ("subtitle_enabled", "rounded_subtitle_background", "match_materials_to_script"):
+        if flag in task and type(task[flag]) is not bool:
+            errors.append(f"{where}{flag} 须为布尔值")
+    if task.get("rounded_subtitle_background") and task.get("text_background_color", False) is False:
         errors.append(f"{where}需先开启字幕背景才能使用圆角")
     for key in ("stroke_color","text_fore_color","text_background_color"):
         color = task.get(key)
-        if key == "text_background_color" and color is False:
+        if key == "text_background_color" and type(color) is bool:
+            continue
+        if key != "text_background_color" and color is None:
             continue
         if key in task and (not isinstance(color,str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",color)):
             errors.append(f"{where}{key} 须使用 #RRGGBB")
@@ -69,6 +84,8 @@ def check_task(task, where, errors, storyboard=False):
             for i, clip in enumerate(clips, 1):
                 if not isinstance(clip, dict) or not nonempty(clip.get("url")):
                     errors.append(f"{where}的素材 {i} 缺少地址")
+                elif set(clip) - {"provider", "url", "duration", "source_info"}:
+                    errors.append(f"{where}的素材 {i} 包含不支持的字段")
     elif source not in ("pexels", "pixabay", "coverr"):
         errors.append(f"{where}的来源超出网页预览检查范围")
 
@@ -172,25 +189,30 @@ def inspect_files(tasks, directory):
     """Only inspect relative files inside the plan directory, never fetch URLs."""
     root = directory.resolve()
     errors = []
+    def inspect(raw, where, *, audio=False):
+        raw = raw.strip()
+        if not raw or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", raw) or raw.startswith(("/", "~", "\\")):
+            errors.append(where + " 需要方案目录内的相对路径")
+            return
+        try:
+            file = (root / raw).resolve()
+            if root not in file.parents:
+                errors.append(where + " 超出方案目录")
+            elif not file.is_file():
+                errors.append(where + " 文件不存在")
+            elif not file.stat().st_size:
+                errors.append(where + " 文件为空")
+            elif audio and file.suffix.lower().lstrip(".") not in {"mp3", "wav", "m4a", "aac", "flac", "ogg"}:
+                errors.append(where + " 文件扩展名不受支持")
+        except (OSError, ValueError, RuntimeError):
+            errors.append(where + " 文件状态不可读")
+
     for index, task in enumerate(tasks, 1):
-        if task.get("video_source") != "local":
-            continue
-        for number, material in enumerate(task["video_materials"], 1):
-            raw = material["url"].strip()
-            where = f"任务 {index} 的素材 {number}"
-            if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", raw) or raw.startswith(("/", "~", "\\")):
-                errors.append(where + " 需要方案目录内的相对路径")
-                continue
-            try:
-                file = (root / raw).resolve()
-                if root not in file.parents:
-                    errors.append(where + " 超出方案目录")
-                elif not file.is_file():
-                    errors.append(where + " 文件不存在")
-                elif not file.stat().st_size:
-                    errors.append(where + " 文件为空")
-            except (OSError, ValueError, RuntimeError):
-                errors.append(where + " 文件状态不可读")
+        if task.get("custom_audio_file"):
+            inspect(task["custom_audio_file"], f"任务 {index} 的自备音频", audio=True)
+        if task.get("video_source") == "local":
+            for number, material in enumerate(task["video_materials"], 1):
+                inspect(material["url"], f"任务 {index} 的素材 {number}")
     return errors
 
 
@@ -198,7 +220,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--check-files", action="store_true",
-                        help="检查方案目录内本地素材文件是否存在且非空")
+                        help="检查方案目录内的本地素材和自备音频")
     parser.add_argument("--json", action="store_true", help="输出不含文案和路径的 JSON 检查摘要")
     args = parser.parse_args()
 

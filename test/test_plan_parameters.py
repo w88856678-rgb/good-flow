@@ -69,3 +69,46 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(check(plan(3))[1],[])
         self.assertIn('分镜 2',check(plan(1))[1][0])
         self.assertTrue(check(plan(float('nan')))[1])
+
+
+class BatchCompatibilityTests(unittest.TestCase):
+    def test_optional_settings_and_background_switch(self):
+        task = dict(video_subject="garden", text_background_color=True,
+                    rounded_subtitle_background=True, video_clip_speed=None,
+                    n_threads=None, voice_rate=None, voice_volume=None, bgm_volume=None,
+                    text_fore_color=None, stroke_color=None, paragraph_number=10)
+        self.assertEqual(check([task])[1], [])
+        for change in (dict(text_background_color=False), dict(paragraph_number=11),
+                       dict(custom_audio_file=123), dict(bgm_file="leaf"),
+                       dict(sonilo_bgm_prompt="wind"), dict(match_materials_to_script="no")):
+            with self.subTest(field=next(iter(change))):
+                self.assertTrue(check([{**task, **change}])[1])
+
+    def test_unknown_material_fields_are_reported_by_index_only(self):
+        material = dict(url="garden", provider="local", source_info={"label": "paper"})
+        task = dict(video_subject="garden", video_source="local", video_materials=[material])
+        self.assertEqual(check([task])[1], [])
+        material["sample-extra-field"] = "sample-extra-value"
+        errors = check([task])[1]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("任务 1 的素材 1", errors[0])
+        self.assertNotIn("sample-extra", errors[0])
+
+    def test_custom_audio_is_checked_even_for_nonlocal_video(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.check_plan import inspect_files
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "note.OGG").write_bytes(b"placeholder")
+            (root / "blank.ogg").touch()
+            (root / "note.txt").write_text("placeholder", encoding="utf-8")
+            paths = ["note.OGG", "blank.ogg", "absent.ogg", "note.txt", "../offsite.ogg"]
+            tasks = [dict(video_subject="garden", custom_audio_file=f) for f in paths]
+            issues = inspect_files(tasks, root)
+            self.assertEqual(len(issues), 4)
+            for i, message in enumerate(issues, 2):
+                self.assertIn(f"任务 {i} 的自备音频", message)
+                self.assertNotIn(paths[i - 1], message)
+            tasks = [dict(tasks[2], video_source="local", video_materials=[{"url": "missing"}])]
+            self.assertEqual(len(inspect_files(tasks, root)), 2)
