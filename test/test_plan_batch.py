@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from scripts.check_plan import check, load_plan
 from scripts.plan_to_batch import assemble
@@ -39,6 +40,53 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             assemble(self.source,['sample'],self.dest)
         self.assertEqual(self.dest.read_bytes(),b'original')
+
+
+    def test_interrupted_output_can_be_retried_at_the_same_path(self):
+        real_open = Path.open
+
+        def interrupted(path, mode='r', *args, **kwargs):
+            stream = real_open(path, mode, *args, **kwargs)
+            if path == self.dest and mode == 'xb':
+                original_write = stream.write
+
+                def short_write(data):
+                    original_write(data[:6])
+                    raise OSError('simulated write failure')
+
+                stream.write = short_write
+            return stream
+
+        with patch.object(Path, 'open', interrupted):
+            with self.assertRaisesRegex(OSError, 'simulated'):
+                assemble(self.source, ['sample'], self.dest)
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(assemble(self.source, ['sample'], self.dest), 1)
+        self.assertEqual(check(load_plan(self.dest)), ('批量任务', []))
+
+    def test_replacement_by_another_writer_is_not_deleted(self):
+        from scripts.plan_to_batch import write_new_task
+        alternative = self.dest.with_name('other.json')
+        alternative.write_bytes(b'other')
+        original_lstat = Path.lstat
+
+        def changed(path):
+            if path == self.dest:
+                alternative.replace(path)
+            return original_lstat(path)
+
+        original_open = Path.open
+
+        def short(path, mode):
+            stream = original_open(path, mode)
+            stream.write = lambda data: 0
+            return stream
+
+        with patch.object(Path, 'lstat', changed), patch.object(Path, 'open', short):
+            with self.assertRaises(OSError):
+                write_new_task(self.dest, b'data')
+        self.assertEqual(self.dest.read_bytes(), b'other')
+
 
 class OfflineExamples(unittest.TestCase):
     def test_included_samples(self):

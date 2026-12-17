@@ -2,11 +2,32 @@
 from pathlib import Path
 import argparse
 import json
+import os
 import sys
 if __package__:
     from .check_plan import check, inspect_files, load_plan
 else:
     from check_plan import check, inspect_files, load_plan
+
+
+def write_new_task(output, payload):
+    """Keep exclusive creation and allow a retry after a write or close error."""
+    stream = output.open('xb')
+    identity = None
+    try:
+        with stream:
+            identity = os.fstat(stream.fileno())
+            if stream.write(payload) != len(payload):
+                raise OSError('任务未完整写入')
+    except OSError:
+        # A second writer may already have replaced our file. Never remove it.
+        if identity is not None:
+            try:
+                if os.path.samestat(identity, output.lstat()):
+                    output.unlink()
+            except FileNotFoundError:
+                pass
+        raise
 
 
 def assemble(source, paths, output):
@@ -31,8 +52,7 @@ def assemble(source, paths, output):
     payload = (json.dumps(batch, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
     if len(payload) > 1024 * 1024:
         raise ValueError('任务超过 1 MB')
-    with output.open('xb') as f:
-        f.write(payload)
+    write_new_task(output, payload)
     return len(paths)
 
 
