@@ -88,6 +88,55 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.dest.read_bytes(), b'other')
 
 
+    def test_preview_matches_the_written_task_without_disclosing_paths(self):
+        import subprocess
+        import sys
+        script = Path(__file__).resolve().parents[1] / 'scripts' / 'plan_to_batch.py'
+        original = self.source.read_bytes()
+        inputs = [sys.executable, '-B', str(script), str(self.source), 'sample']
+        for flags, expected in [([], 'random'), (['--sequential'], 'sequential')]:
+            with self.subTest(mode=expected):
+                dry = subprocess.run(inputs + ['--dry-run'] + flags, check=True, capture_output=True,
+                                     encoding='utf8')
+                self.assertIn(expected, dry.stdout)
+                self.assertFalse(self.dest.exists())
+                self.assertEqual(self.source.read_bytes(), original)
+                for private in ('Tea', 'sample', str(self.source.parent)):
+                    self.assertNotIn(private, dry.stdout + dry.stderr)
+                subprocess.run(inputs + ['-o', str(self.dest)] + flags, check=True, capture_output=True)
+                self.assertIn(str(self.dest.stat().st_size) + ' 字节', dry.stdout)
+                result = load_plan(self.dest)[0]
+                self.assertEqual(result.get('video_concat_mode', 'random'), expected)
+                self.dest.unlink()
+
+    def test_shot_order_and_explicit_random_choice(self):
+        data = load_plan(self.source)
+        data['reference']['shots'].append(dict(start=2, end=3, visual='leaves'))
+        data['suggested_params']['video_concat_mode'] = 'random'
+        self.source.write_text(json.dumps(data), encoding='utf8')
+        (self.source.parent / 'another').write_text('placeholder', encoding='utf8')
+        paths = ['sample', 'another']
+        self.assertEqual(assemble(self.source, paths, self.dest, sequential=True), 2)
+        task = load_plan(self.dest)[0]
+        self.assertEqual([v['url'] for v in task['video_materials']], paths)
+        self.assertEqual(task['video_concat_mode'], 'sequential')
+        self.assertEqual(load_plan(self.source), data)
+        second = self.source.parent / 'other.json'
+        assemble(self.source, paths, second)
+        self.assertEqual(load_plan(second)[0]['video_concat_mode'], 'random')
+
+    def test_dry_run_still_checks_missing_inputs_and_multiple_outputs(self):
+        from scripts.plan_to_batch import prepare_task
+        with self.assertRaisesRegex(ValueError, '素材 1'):
+            prepare_task(self.source, ['missing'])
+        data = load_plan(self.source)
+        data['suggested_params']['video_count'] = 2
+        self.source.write_text(json.dumps(data), encoding='utf8')
+        with self.assertRaisesRegex(ValueError, '多版本'):
+            prepare_task(self.source, ['sample'], sequential=True)
+        self.assertFalse(self.dest.exists())
+
+
 class OfflineExamples(unittest.TestCase):
     def test_included_samples(self):
         examples = Path(__file__).resolve().parents[1]/'examples/offline'

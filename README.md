@@ -104,6 +104,15 @@ uv run python cli.py --batch-file /path/to/good-flow-tasks.json
 
 ### 为分镜方案配上本地素材
 
+素材列表的排列和最终拼接设置是两件事。网页导出的方案可能保留随机拼接。先用 `--dry-run` 核对素材数量、任务大小和拼接设置，命令只做本地检查，不生成文件或视频。下面用两个示例文件名演示。
+
+```sh
+python3 scripts/plan_to_batch.py storyboard.json shots/first shots/second --dry-run
+python3 scripts/plan_to_batch.py storyboard.json shots/first shots/second --sequential -o ordered.json
+```
+
+`--sequential` 只调整新任务的拼接设置，保留原方案。多版本生成可能打乱顺序，指定该选项时请使用单个输出。省略该选项会沿用原设置，缺少拼接设置时完整应用默认随机。检查通过后仍需在完整应用核对镜头时长和成片顺序。
+
 把自己有权使用的素材放在方案目录或子目录，按镜头顺序传入相对路径。下面的示例假设有两个镜头。
 
 ```sh

@@ -30,18 +30,21 @@ def write_new_task(output, payload):
         raise
 
 
-def assemble(source, paths, output):
-    source, output = Path(source), Path(output)
+def prepare_task(source, paths, *, sequential=False):
+    """Validate and encode the entire task in memory, without creating an output."""
+    source = Path(source)
     plan = load_plan(source)
     kind, errors = check(plan)
     if errors or kind != '分镜方案':
         raise ValueError('请先用 check_plan.py 校验 v1 分镜方案')
-    if output.parent.resolve() != source.parent.resolve() or output.suffix.lower() != '.json':
-        raise ValueError('请在方案同目录指定新的 .json 文件')
     shots = (plan.get('reference') or {}).get('shots', [])
     if not paths or (shots and len(paths) != len(shots)):
         raise ValueError(f'请按顺序提供 {len(shots) or "至少 1"} 个素材文件')
     params = dict(plan['suggested_params'])
+    if sequential:
+        if params.get('video_count', 1) > 1:
+            raise ValueError('多版本生成可能重新打乱素材。按顺序制作时请先选择单个输出。')
+        params['video_concat_mode'] = 'sequential'
     if params.get('video_materials'):
         raise ValueError('已有素材列表，请核对来源后再转换')
     params['video_materials'] = [{'provider': 'local', 'url': path} for path in paths]
@@ -52,6 +55,14 @@ def assemble(source, paths, output):
     payload = (json.dumps(batch, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
     if len(payload) > 1024 * 1024:
         raise ValueError('任务超过 1 MB')
+    return params, payload
+
+
+def assemble(source, paths, output, *, sequential=False):
+    source, output = Path(source), Path(output)
+    if output.parent.resolve() != source.parent.resolve() or output.suffix.lower() != '.json':
+        raise ValueError('请在方案同目录指定新的 .json 文件')
+    _, payload = prepare_task(source, paths, sequential=sequential)
     write_new_task(output, payload)
     return len(paths)
 
@@ -60,10 +71,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('plan', type=Path)
     parser.add_argument('materials', nargs='+', help='方案目录内的相对路径')
-    parser.add_argument('-o','--output', type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('-o', '--output', type=Path)
+    mode.add_argument('--dry-run', action='store_true', help='检查转换结果，不写入文件')
+    parser.add_argument('--sequential', action='store_true', help='为单个输出按给定素材顺序设置拼接模式')
     args = parser.parse_args()
     try:
-        count = assemble(args.plan, args.materials, args.output)
+        if args.dry_run:
+            params, payload = prepare_task(args.plan, args.materials, sequential=args.sequential)
+            order = params.get('video_concat_mode', 'random')
+            print(f"预检通过，{len(args.materials)} 个素材，任务 {len(payload)} 字节，拼接设置 {order}。未写入文件。")
+            if order == 'random':
+                print('素材可能被打乱。需要按分镜拼接时可指定 --sequential。')
+            return
+        count = assemble(args.plan, args.materials, args.output, sequential=args.sequential)
     except FileExistsError:
         parser.error('输出已存在，请另选文件名')
     except (OSError, UnicodeError, RecursionError):
