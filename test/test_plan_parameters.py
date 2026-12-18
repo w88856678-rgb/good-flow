@@ -112,3 +112,37 @@ class BatchCompatibilityTests(unittest.TestCase):
                 self.assertNotIn(paths[i - 1], message)
             tasks = [dict(tasks[2], video_source="local", video_materials=[{"url": "missing"}])]
             self.assertEqual(len(inspect_files(tasks, root)), 2)
+
+
+class PreviewContractTests(unittest.TestCase):
+    def test_offline_keys_follow_the_batch_model_without_importing_it(self):
+        import ast
+        from pathlib import Path
+        from scripts.check_plan import TASK_FIELDS
+        schema = Path(__file__).resolve().parents[1] / "app" / "models" / "schema.py"
+        tree = ast.parse(schema.read_text(encoding="utf-8"))
+        model = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "VideoParams")
+        self.assertEqual(TASK_FIELDS, {n.target.id for n in model.body if isinstance(n, ast.AnnAssign)})
+
+    def test_unknown_keys_fail_for_both_formats_without_disclosing_content(self):
+        item = dict(video_subject="paper", video_source="local", rehearsal_title="fiction")
+        plan = dict(format="good-flow-storyboard-plan-v1", executable_cli_task=False, suggested_params=item)
+        for value, label in [(plan, "建议参数"), ([dict(item, video_source="pexels")], "任务 1")]:
+            errors = check(value)[1]
+            self.assertEqual(len(errors), 1)
+            self.assertIn(label, errors[0])
+            self.assertNotIn("rehearsal_title", errors[0])
+            self.assertNotIn("fiction", errors[0])
+
+    def test_prompt_limits_and_preview_choices(self):
+        task = dict(video_subject="paper", video_script_prompt="芽" * 2000,
+                    custom_system_prompt="a" * 8000, subtitle_display_mode="word_by_word",
+                    subtitle_animation="pop_spring", video_terms=["paper", "garden"])
+        for transition in (None, "None", "FadeIn", "FadeOut", "Shuffle", "ZoomIn"):
+            self.assertFalse(check([dict(task, video_transition_mode=transition)])[1])
+        for key, value in (("video_script_prompt", "x" * 2001), ("video_terms", 3),
+                           ("custom_system_prompt", "x" * 8001), ("video_script", False),
+                           ("video_transition_mode", "blur"), ("video_music_prompt", []),
+                           ("subtitle_animation", "fade"), ("subtitle_display_mode", "pair")):
+            with self.subTest(key=key):
+                self.assertIn(key, check([{**task, key: value}])[1][0])

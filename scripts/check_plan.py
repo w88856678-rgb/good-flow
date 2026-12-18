@@ -7,6 +7,24 @@ from pathlib import Path
 import sys
 
 
+# This checker also runs without the application, its dependencies or its config.
+# A test compares these keys with the batch model without importing the model.
+TASK_FIELDS = frozenset("""
+    video_subject video_script video_terms video_aspect video_fit_mode video_concat_mode
+    video_transition_mode video_clip_duration video_clip_speed match_materials_to_script
+    video_count video_source video_materials custom_audio_file video_language
+    voice_name voice_volume voice_rate bgm_type bgm_file bgm_volume video_music_prompt
+    sonilo_bgm_prompt subtitle_enabled subtitle_position subtitle_display_mode
+    subtitle_animation custom_position font_name text_fore_color text_background_color
+    rounded_subtitle_background font_size stroke_color stroke_width n_threads
+    paragraph_number video_script_prompt custom_system_prompt
+""".split())
+PROMPT_LIMITS = {
+    "video_music_prompt": 2000, "sonilo_bgm_prompt": 2000,
+    "video_script_prompt": 2000, "custom_system_prompt": 8000,
+}
+
+
 def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
@@ -19,6 +37,18 @@ def check_task(task, where, errors, storyboard=False):
     if not isinstance(task, dict):
         errors.append(f"{where}应为对象")
         return
+    unknown = set(task) - TASK_FIELDS
+    if unknown:
+        # Never echo arbitrary field names. Some files put private text in keys.
+        errors.append(f"{where}有 {len(unknown)} 个不支持的任务字段，请核对拼写和文件类型")
+    for key, limit in PROMPT_LIMITS.items():
+        if key in task and (not isinstance(task[key], str) or len(task[key]) > limit):
+            errors.append(f"{where}{key} 应为不超过 {limit} 个字符的文本")
+    for key in ("video_subject", "video_script"):
+        if key in task and not isinstance(task[key], str):
+            errors.append(f"{where}{key} 须为文本")
+    if task.get("video_terms") is not None and not isinstance(task["video_terms"], (str, list)):
+        errors.append(f"{where}video_terms 须为文本或列表")
     if not any(nonempty(task.get(key)) for key in ("video_subject", "video_script")):
         errors.append(f"{where}缺少主题或文案")
     if task.get("video_aspect", "9:16") not in ("16:9", "9:16", "1:1"):
@@ -44,6 +74,10 @@ def check_task(task, where, errors, storyboard=False):
         errors.append(f"{where}voice_rate 须为正数")
     for key, choices in {
         "video_fit_mode": ("cover", "contain"), "video_concat_mode": ("random", "sequential"),
+        "video_transition_mode": (None, "None", "Shuffle", "FadeIn", "FadeOut", "SlideIn",
+                                  "SlideOut", "ZoomIn", "ZoomOut"),
+        "subtitle_display_mode": ("sentence", "word_by_word"),
+        "subtitle_animation": ("none", "pop_spring"),
         "subtitle_position": ("top","center","bottom","custom"),
         "bgm_type": ("", "random", "custom", "sonilo"),
     }.items():
