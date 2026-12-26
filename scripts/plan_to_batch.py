@@ -30,28 +30,36 @@ def write_new_task(output, payload):
         raise
 
 
+def raise_for_errors(errors):
+    """Show indexed diagnostics from the checker without printing the input."""
+    if errors:
+        messages = errors[:10]
+        if len(errors) > len(messages):
+            messages.append(f'共 {len(errors)} 处问题，仅列出前 10 处。')
+        raise ValueError('\n'.join(messages))
+
+
 def prepare_task(source, paths, *, sequential=False):
     """Validate and encode the entire task in memory, without creating an output."""
     source = Path(source).resolve(strict=True)
     plan = load_plan(source)
     kind, errors = check(plan)
-    if errors or kind != '分镜方案':
-        raise ValueError('请先用 check_plan.py 校验 v1 分镜方案')
+    if kind == '批量任务':
+        raise ValueError('输入已是任务数组，请选择待转换的 v1 分镜方案')
+    raise_for_errors(errors)
     shots = (plan.get('reference') or {}).get('shots', [])
-    if not paths or (shots and len(paths) != len(shots)):
-        raise ValueError(f'请按顺序提供 {len(shots) or "至少 1"} 个素材文件')
+    if shots and len(paths) != len(shots):
+        raise ValueError(f'共有 {len(shots)} 个分镜，收到 {len(paths)} 个素材。请按分镜顺序逐一核对。')
+    if not paths:
+        raise ValueError('没有参考镜头，请提供至少 1 个素材文件')
     params = dict(plan['suggested_params'])
     if sequential:
         if params.get('video_count', 1) > 1:
             raise ValueError('多版本生成可能重新打乱素材。按顺序制作时请先选择单个输出。')
         params['video_concat_mode'] = 'sequential'
-    if params.get('video_materials'):
-        raise ValueError('已有素材列表，请核对来源后再转换')
     params['video_materials'] = [{'provider': 'local', 'url': path} for path in paths]
     batch = [params]
-    errors = check(batch)[1] or inspect_files(batch, source.parent)
-    if errors:
-        raise ValueError('\n'.join(errors))
+    raise_for_errors(check(batch)[1] or inspect_files(batch, source.parent))
     payload = (json.dumps(batch, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
     if len(payload) > 1024 * 1024:
         raise ValueError('任务超过 1 MB')
@@ -70,7 +78,7 @@ def assemble(source, paths, output, *, sequential=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('plan', type=Path)
-    parser.add_argument('materials', nargs='+', help='方案目录内的相对路径')
+    parser.add_argument('materials', nargs='*', help='按分镜顺序提供素材，至少一个，使用方案原文件目录内的相对路径')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('-o', '--output', type=Path)
     mode.add_argument('--dry-run', action='store_true', help='检查转换结果，不写入文件')

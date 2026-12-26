@@ -110,6 +110,8 @@ def check_task(task, where, errors, storyboard=False):
     if storyboard:
         if source != "local":
             errors.append(f"{where}应使用本地素材模式")
+        elif task.get("video_materials") not in (None, []):
+            errors.append(f"{where}里的 video_materials 应留空，请核对已有素材后再转换")
     elif source == "local":
         clips = task.get("video_materials")
         if not isinstance(clips, list) or not clips:
@@ -151,7 +153,9 @@ def check(data):
                     errors.append(f"分镜 {i} 应为对象")
                     continue
                 start, end = shot.get("start"), shot.get("end")
-                if not positive(end) or type(start) not in (int, float) or not 0 <= start < end:
+                # The overlap tolerance below requires a finite floating point time.
+                if (not positive(end) or end > sys.float_info.max
+                        or type(start) not in (int, float) or not 0 <= start < end):
                     errors.append(f"分镜 {i} 起止时间无效")
                 else:
                     if start < previous_end - 0.001:

@@ -156,6 +156,56 @@ class BatchTests(unittest.TestCase):
             prepare_task(self.source, ['sample'], sequential=True)
         self.assertFalse(self.dest.exists())
 
+    def test_diagnostics_identify_the_shot_without_echoing_private_fields(self):
+        import subprocess
+        import sys
+        script = Path(__file__).resolve().parents[1] / 'scripts' / 'plan_to_batch.py'
+        data = load_plan(self.source)
+        data['suggested_params']['unlisted-example'] = 'not-for-display'
+        data['reference']['shots'].append({'start': 1, 'end': 3})
+        self.source.write_text(json.dumps(data), encoding='utf8')
+        for mode in (['--dry-run'], ['-o', str(self.dest)]):
+            args = [sys.executable, '-B', str(script), str(self.source), 'sample', 'other']
+            result = subprocess.run(args + mode, capture_output=True, encoding='utf8')
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('建议参数', result.stderr)
+            self.assertIn('分镜 2 与前段时间重叠', result.stderr)
+            self.assertIn('分镜 2 缺少画面说明', result.stderr)
+            for private in ('unlisted-example', 'not-for-display', 'Tea', 'sample', str(self.source.parent)):
+                self.assertNotIn(private, result.stdout + result.stderr)
+            self.assertFalse(self.dest.exists())
+
+    def test_count_mismatch_reports_both_counts_without_guessing_which_shot_is_missing(self):
+        from scripts.plan_to_batch import prepare_task
+        for count in (0, 2):
+            with self.assertRaisesRegex(ValueError, f'1 个分镜，收到 {count} 个素材'):
+                prepare_task(self.source, ['sample'] * count)
+        data = load_plan(self.source)
+        data['reference'] = None
+        self.source.write_text(json.dumps(data), encoding='utf8')
+        with self.assertRaisesRegex(ValueError, '至少 1 个'):
+            prepare_task(self.source, [])
+
+    def test_checker_and_converter_do_not_replace_existing_materials(self):
+        data = load_plan(self.source)
+        data['suggested_params']['video_materials'] = [{'url': 'original'}]
+        self.source.write_text(json.dumps(data), encoding='utf8')
+        self.assertIn('video_materials', check(data)[1][0])
+        with self.assertRaisesRegex(ValueError, 'video_materials'):
+            assemble(self.source, ['sample'], self.dest)
+        self.assertEqual(load_plan(self.source), data)
+        self.assertFalse(self.dest.exists())
+
+    def test_bad_timings_are_bounded_even_for_an_unrepresentable_time(self):
+        data = load_plan(self.source)
+        data['reference']['shots'] = [{'start': 0, 'end': 10 ** 400, 'visual': 'paper'}] * 12
+        self.source.write_text(json.dumps(data), encoding='utf8')
+        with self.assertRaisesRegex(ValueError, '分镜 1 起止时间无效') as error:
+            assemble(self.source, ['sample'] * 12, self.dest)
+        self.assertIn('共 12 处问题', str(error.exception))
+        self.assertNotIn('分镜 11 ', str(error.exception))
+        self.assertFalse(self.dest.exists())
+
 
 class OfflineExamples(unittest.TestCase):
     def test_included_samples(self):
