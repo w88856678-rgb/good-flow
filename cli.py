@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import io
 import json
 import math
 import os
@@ -221,6 +222,7 @@ Batch manifests:
   --batch-file accepts a UTF-8 JSON array or JSONL file with one object per non-empty
   line (up to 100 tasks and 1 MiB). Objects may override VideoParams fields; unknown
   fields are rejected. Every merged task needs video_subject or video_script.
+  Field names must be unique within each object. Numbers must be finite.
   The manifest path is relative to the current working directory. Relative
   custom_audio_file and local video_materials[].url values declared in a manifest are
   relative to the manifest directory. Relative paths supplied by CLI options remain
@@ -885,6 +887,33 @@ def build_video_params(args: argparse.Namespace) -> VideoParams:
     return VideoParams(**params_kwargs)
 
 
+def _decode_batch_json(text: str, location: str) -> Any:
+    """Reject ambiguous input before merging overrides or starting any task."""
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("duplicate JSON field")
+        return fields
+
+    def finite_number(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("non-finite JSON number")
+        return number
+
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=unique_fields,
+            parse_constant=finite_number,
+            parse_float=finite_number,
+        )
+    except RecursionError as exc:
+        raise ValueError(f"{location}: JSON nesting is too deep") from exc
+    except ValueError as exc:
+        raise ValueError(f"{location}: {exc}") from exc
+
+
 def _load_batch_manifest(raw_path: str) -> tuple[str, list[dict[str, Any]]]:
     expanded_path = os.path.expanduser(raw_path.strip())
     if not expanded_path:
@@ -912,26 +941,18 @@ def _load_batch_manifest(raw_path: str) -> tuple[str, list[dict[str, Any]]]:
         raise ValueError("batch manifest must contain at least one task")
 
     if text.lstrip().startswith("["):
-        try:
-            parsed = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise ValueError(
-                f"invalid JSON array in batch manifest: {exc.msg}"
-            ) from exc
+        parsed = _decode_batch_json(text, "invalid JSON array in batch manifest")
         if not isinstance(parsed, list):
             raise ValueError("batch manifest JSON must be an array")
         entries = parsed
     else:
         entries = []
-        for line_number, line in enumerate(text.splitlines(), start=1):
+        # splitlines() would split legal Unicode separators inside quoted scripts.
+        for line_number, line in enumerate(io.StringIO(text, newline=None), start=1):
             if not line.strip():
                 continue
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    f"invalid JSONL in batch manifest at line {line_number}: {exc.msg}"
-                ) from exc
+            location = f"invalid JSONL in batch manifest at line {line_number}"
+            entries.append(_decode_batch_json(line, location))
 
     if not entries:
         raise ValueError("batch manifest must contain at least one task")

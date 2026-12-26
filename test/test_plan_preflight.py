@@ -63,6 +63,24 @@ class TestPreviewPlan(unittest.TestCase):
             audio.write_text("placeholder", encoding="utf8")
             self.check_files(path, 3)
 
+    def test_jsonl_diagnostics_track_physical_lines_after_blanks_and_script_separators(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "records.jsonl"
+            first = json.dumps({"video_script": "paper\u2028kite\u2029wind\u0085sky"}, ensure_ascii=False)
+            missing = dict(TASK, video_source="local", video_materials=[{"url": "private-example"}])
+            for last, code, message in (
+                ('{"private-example":1,"private-example":2}', 2, "重复字段"),
+                ('{"voice_rate":1e400}', 2, "非有限数值"),
+                ("{}", 1, "任务 2 缺少主题或文案"),
+                (json.dumps(missing), 1, "任务 2 的素材 1"),
+                (json.dumps(dict(TASK, custom_audio_file="private-example.ogg")), 1, "任务 2 的自备音频"),
+            ):
+                with self.subTest(reason=message):
+                    path.write_bytes(f"\r\n{first}\r\n  \r\n{last}".encode("utf-8-sig"))
+                    issue = self.check_files(path, code)[0]
+                    self.assertIn("JSONL 第 4 行", issue)
+                    self.assertIn(message, issue)
+
     def run_check(self, data, code):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "input.json"

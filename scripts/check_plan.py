@@ -1,5 +1,6 @@
 """Offline structural check for plans exported by the browser preview."""
 import argparse
+import io
 import json
 import math
 import re
@@ -126,13 +127,18 @@ def check_task(task, where, errors, storyboard=False):
         errors.append(f"{where}的来源超出网页预览检查范围")
 
 
-def check(data):
+def task_label(index, line_numbers):
+    location = f"JSONL 第 {line_numbers[index - 1]} 行，" if line_numbers else ""
+    return f"{location}任务 {index}"
+
+
+def check(data, *, line_numbers=None):
     errors = []
     if isinstance(data, list):
         if not 1 <= len(data) <= 100:
             return "批量任务", ["任务数组应包含 1 至 100 条记录"]
         for i, task in enumerate(data, 1):
-            check_task(task, f"任务 {i} ", errors)
+            check_task(task, task_label(i, line_numbers) + " ", errors)
         return "批量任务", errors
     if isinstance(data, dict) and str(data.get("format","")).startswith("good-flow-storyboard-plan-") and data["format"] != "good-flow-storyboard-plan-v1":
         return "未知版本", ["当前仅支持 v1 分镜方案，请勿直接修改版本号"]
@@ -192,6 +198,11 @@ def decode_json(text):
 
 
 def load_plan(path, *, jsonl=False):
+    return load_plan_with_lines(path, jsonl=jsonl)[0]
+
+
+def load_plan_with_lines(path, *, jsonl=False):
+    """Return the original data and, for JSONL, each task's physical line."""
     # Bound the read before decoding. Storyboards can be larger than batch manifests.
     limit = 8 * 1024 * 1024
     with path.open("rb") as stream:
@@ -204,26 +215,31 @@ def load_plan(path, *, jsonl=False):
         if (jsonl or text.lstrip().startswith("[")) and len(raw) > 1024 * 1024:
             raise PlanError("任务文件超过批处理的 1 MB 限制")
         if not jsonl or text.lstrip().startswith("["):
-            return decode_json(text)
+            return decode_json(text), None
         entries = []
-        for n, line in enumerate(text.splitlines(), 1):
+        line_numbers = []
+        # Newlines in JSONL are CR, LF or CRLF. Unicode separators are text.
+        for n, line in enumerate(io.StringIO(text, newline=None), 1):
             if not line.strip():
                 continue
             try:
                 item = decode_json(line)
-            except ValueError:
-                raise PlanError(f"JSONL 第 {n} 行无法解析，请检查格式和重复字段") from None
+            except PlanError as error:
+                raise PlanError(f"JSONL 第 {n} 行，{error}") from None
+            except (ValueError, RecursionError):
+                raise PlanError(f"JSONL 第 {n} 行无法解析，请检查格式") from None
             if not isinstance(item, dict):
                 raise PlanError(f"JSONL 第 {n} 行应为一个任务对象")
             if "suggested_params" in item or item.get("executable_cli_task") is False:
                 raise PlanError(f"JSONL 第 {n} 行是分镜方案，不是任务对象")
             entries.append(item)
-        return entries
+            line_numbers.append(n)
+        return entries, line_numbers
     except json.JSONDecodeError as error:
         raise PlanError(f"JSON 格式错误，第 {error.lineno} 行第 {error.colno} 列") from None
 
 
-def inspect_files(tasks, directory):
+def inspect_files(tasks, directory, *, line_numbers=None):
     """Inspect files in a validated batch or storyboard without fetching URLs."""
     root = directory.resolve()
     errors = []
@@ -253,11 +269,12 @@ def inspect_files(tasks, directory):
         return errors
 
     for index, task in enumerate(tasks, 1):
+        label = task_label(index, line_numbers)
         if task.get("custom_audio_file"):
-            inspect(task["custom_audio_file"], f"任务 {index} 的自备音频", audio=True)
+            inspect(task["custom_audio_file"], f"{label} 的自备音频", audio=True)
         if task.get("video_source") == "local":
             for number, material in enumerate(task["video_materials"], 1):
-                inspect(material["url"], f"任务 {index} 的素材 {number}")
+                inspect(material["url"], f"{label} 的素材 {number}")
     return errors
 
 
@@ -282,10 +299,10 @@ def main():
     try:
         # The batch runner resolves the manifest before resolving relative media.
         path = args.path.resolve(strict=True)
-        data = load_plan(path, jsonl=args.path.suffix.lower() == ".jsonl")
-        kind, errors = check(data)
+        data, lines = load_plan_with_lines(path, jsonl=args.path.suffix.lower() == ".jsonl")
+        kind, errors = check(data, line_numbers=lines)
         if args.check_files and not errors:
-            errors.extend(inspect_files(data, path.parent))
+            errors.extend(inspect_files(data, path.parent, line_numbers=lines))
     except PlanError as error:
         return result(2, None, [str(error)])
     except (OSError, ValueError, RuntimeError):
