@@ -32,7 +32,7 @@ def write_new_task(output, payload):
 
 def prepare_task(source, paths, *, sequential=False):
     """Validate and encode the entire task in memory, without creating an output."""
-    source = Path(source)
+    source = Path(source).resolve(strict=True)
     plan = load_plan(source)
     kind, errors = check(plan)
     if errors or kind != '分镜方案':
@@ -59,9 +59,9 @@ def prepare_task(source, paths, *, sequential=False):
 
 
 def assemble(source, paths, output, *, sequential=False):
-    source, output = Path(source), Path(output)
-    if output.parent.resolve() != source.parent.resolve() or output.suffix.lower() != '.json':
-        raise ValueError('请在方案同目录指定新的 .json 文件')
+    source, output = Path(source).resolve(strict=True), Path(output)
+    if output.parent.resolve() != source.parent or output.suffix.lower() != '.json':
+        raise ValueError('请在方案原文件所在目录指定新的 .json 文件')
     _, payload = prepare_task(source, paths, sequential=sequential)
     write_new_task(output, payload)
     return len(paths)
@@ -87,7 +87,7 @@ def main():
         count = assemble(args.plan, args.materials, args.output, sequential=args.sequential)
     except FileExistsError:
         parser.error('输出已存在，请另选文件名')
-    except (OSError, UnicodeError, RecursionError):
+    except (OSError, UnicodeError, RuntimeError):
         parser.error('无法读写文件，请检查路径与权限')
     except ValueError as error:
         parser.error(str(error))

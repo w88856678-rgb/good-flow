@@ -13,6 +13,56 @@ PLAN = {"format": "good-flow-storyboard-plan-v1", "executable_cli_task": False,
 
 
 class TestPreviewPlan(unittest.TestCase):
+    def check_files(self, path, code):
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT), str(path),
+                                 "--json", "--check-files"], capture_output=True, encoding="utf8")
+        self.assertEqual(result.returncode, code, result.stderr + result.stdout)
+        self.assertEqual(result.stderr, "")
+        self.assertNotIn(str(path.parent), result.stdout)
+        self.assertNotIn("private-example", result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["exit_code"], code)
+        return report["messages"]
+
+    def test_file_check_uses_target_directory_even_when_alias_has_a_match(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            links = root / "links"
+            links.mkdir()
+            target = root / "batch.json"
+            task = dict(TASK, video_source="local", video_materials=[{"url": "private-example"}])
+            target.write_text(json.dumps([task]), encoding="utf8")
+            link = links / "private-example.json"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("File links unavailable")
+            clip = links / "private-example"
+            clip.write_text("sample", encoding="utf8")
+            self.assertIn("任务 1 的素材 1", self.check_files(link, 1)[0])
+            clip.rename(root / clip.name)
+            self.check_files(link, 0)
+            lines = links / "batch.jsonl"
+            lines.symlink_to(target)
+            target.write_text(json.dumps(task) + "\n" + json.dumps(task), encoding="utf8")
+            self.check_files(lines, 0)
+            target.unlink()
+            self.check_files(link, 2)
+            target.symlink_to(link)
+            self.check_files(link, 2)
+
+    def test_storyboard_narration_is_checked_before_materials_are_attached(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "story.json"
+            audio = path.with_name("private-example.ogg")
+            params = dict(PLAN["suggested_params"], custom_audio_file=audio.name)
+            path.write_text(json.dumps(dict(PLAN, suggested_params=params)), encoding="utf8")
+            self.assertIn("建议参数的自备音频", self.check_files(path, 1)[0])
+            audio.touch()
+            self.assertIn("为空", self.check_files(path, 1)[0])
+            audio.write_text("placeholder", encoding="utf8")
+            self.check_files(path, 3)
+
     def run_check(self, data, code):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "input.json"

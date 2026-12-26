@@ -41,6 +41,26 @@ class BatchTests(unittest.TestCase):
             assemble(self.source,['sample'],self.dest)
         self.assertEqual(self.dest.read_bytes(),b'original')
 
+    def test_linked_storyboard_uses_original_directory_for_preview_and_output(self):
+        from scripts.plan_to_batch import prepare_task
+        folder = self.source.parent / 'shortcuts'
+        folder.mkdir()
+        link = folder / 'link.json'
+        try:
+            link.symlink_to(self.source)
+        except (OSError, NotImplementedError):
+            self.skipTest('File links unavailable')
+        (folder / 'other').write_text('unrelated', encoding='utf8')
+        with self.assertRaisesRegex(ValueError, '素材 1'):
+            prepare_task(link, ['other'])
+        misplaced = folder / 'out.json'
+        with self.assertRaisesRegex(ValueError, '原文件'):
+            assemble(link, ['sample'], misplaced)
+        self.assertFalse(misplaced.exists())
+        _, preview = prepare_task(link, ['sample'])
+        assemble(link, ['sample'], self.dest)
+        self.assertEqual(preview, self.dest.read_bytes())
+
 
     def test_interrupted_output_can_be_retried_at_the_same_path(self):
         real_open = Path.open

@@ -187,7 +187,7 @@ def decode_json(text):
                       object_pairs_hook=unique_fields)
 
 
-def load_plan(path):
+def load_plan(path, *, jsonl=False):
     # Bound the read before decoding. Storyboards can be larger than batch manifests.
     limit = 8 * 1024 * 1024
     with path.open("rb") as stream:
@@ -196,7 +196,7 @@ def load_plan(path):
         raise PlanError("方案超过 8 MB 检查上限")
     try:
         text = raw.decode("utf-8-sig")
-        jsonl = path.suffix.lower() == ".jsonl"
+        jsonl = jsonl or path.suffix.lower() == ".jsonl"
         if (jsonl or text.lstrip().startswith("[")) and len(raw) > 1024 * 1024:
             raise PlanError("任务文件超过批处理的 1 MB 限制")
         if not jsonl or text.lstrip().startswith("["):
@@ -220,7 +220,7 @@ def load_plan(path):
 
 
 def inspect_files(tasks, directory):
-    """Only inspect relative files inside the plan directory, never fetch URLs."""
+    """Inspect files in a validated batch or storyboard without fetching URLs."""
     root = directory.resolve()
     errors = []
     def inspect(raw, where, *, audio=False):
@@ -241,6 +241,13 @@ def inspect_files(tasks, directory):
         except (OSError, ValueError, RuntimeError):
             errors.append(where + " 文件状态不可读")
 
+    if isinstance(tasks, dict):
+        # A storyboard can already name its narration before shots are attached.
+        audio = tasks["suggested_params"].get("custom_audio_file")
+        if audio:
+            inspect(audio, "建议参数的自备音频", audio=True)
+        return errors
+
     for index, task in enumerate(tasks, 1):
         if task.get("custom_audio_file"):
             inspect(task["custom_audio_file"], f"任务 {index} 的自备音频", audio=True)
@@ -254,7 +261,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--check-files", action="store_true",
-                        help="检查方案目录内的本地素材和自备音频")
+                        help="检查任务素材及任务或分镜的自备音频。相对路径以原文件所在目录为准")
     parser.add_argument("--json", action="store_true", help="输出不含文案和路径的 JSON 检查摘要")
     args = parser.parse_args()
 
@@ -268,16 +275,17 @@ def main():
             for message in messages:
                 print(message, file=sys.stderr if code in (1, 2) else sys.stdout)
         return code
-    path = args.path
     try:
-        data = load_plan(path)
+        # The batch runner resolves the manifest before resolving relative media.
+        path = args.path.resolve(strict=True)
+        data = load_plan(path, jsonl=args.path.suffix.lower() == ".jsonl")
+        kind, errors = check(data)
+        if args.check_files and not errors:
+            errors.extend(inspect_files(data, path.parent))
     except PlanError as error:
         return result(2, None, [str(error)])
-    except (OSError, ValueError, RecursionError):
+    except (OSError, ValueError, RuntimeError):
         return result(2, None, ["无法读取 UTF-8 JSON 文件"])
-    kind, errors = check(data)
-    if args.check_files and not errors and isinstance(data, list):
-        errors.extend(inspect_files(data, path.parent))
     if errors:
         return result(1, kind, errors)
     if kind == "分镜方案":
